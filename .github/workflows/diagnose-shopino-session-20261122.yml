@@ -45,6 +45,28 @@ jobs:
             except Exception as e:
                 print('SHOPINO_SELLER_SESSION=ERROR')
                 print('SHOPINO_ERROR_TYPE=' + type(e).__name__)
-                print('SHOPINO_ERROR=' + str(e)[:200])
+                import re
+                cause = e.__cause__
+                while cause is not None:
+                    message = str(cause)
+                    print('CAUSE_TYPE=' + type(cause).__name__)
+                    match = re.search(r'HTTP\s+(\d{3})', message)
+                    if match:
+                        print('CAUSE_HTTP_STATUS=' + match.group(1))
+                    lowered = message.lower()
+                    for label, terms in {
+                        'INVALID_JSON': ('پاسخ bridge معتبر نیست', 'jsondecode'),
+                        'WAF_BLOCK': ('403 مسدود', 'cloudflare', 'challenge'),
+                        'TIMEOUT': ('timeout', 'timed out', 'زمان'),
+                        'DECRYPTION': ('decrypt', 'sodium', 'رمزگشایی', 'رمزگذاری'),
+                        'AUTH': ('unauthorized', 'session', 'نشست', 'احراز', 'ورود'),
+                        'VPN_RESTRICTION': ('vpn', 'فیلترشکن'),
+                        'UPSTREAM': ('upstream', 'شاپینو', 'shopino', 'curl'),
+                    }.items():
+                        if any(term in lowered for term in terms):
+                            print('CAUSE_CATEGORY=' + label)
+                    cause = cause.__cause__
+                if e.__cause__ is None:
+                    print('CAUSE_CHAIN=ABSENT')
                 raise SystemExit(22)
             PY
