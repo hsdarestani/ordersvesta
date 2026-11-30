@@ -23,7 +23,7 @@ from telegram.ext import Application, CallbackQueryHandler, CommandHandler, Mess
 
 TOKEN = os.environ['BOTTOKEN']
 SHOP = os.getenv('SHOP_ID', '7944')
-BASE = 'https://api.shopino.app/api/v1/shop-panel'
+BASE = 'https://api-go.shopino.app/api/v1/shop-panel'
 SEND_CODE_URL = 'https://api-go.shopino.app/api/v1/app/send-verification-code/'
 VERIFY_PHONE_URL = 'https://api.shopino.app/api/v1/app/verify-phone/'
 DATA = Path(os.getenv('DATA_DIR', '/app/data'))

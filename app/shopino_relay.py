@@ -121,7 +121,7 @@ class RelayShopino(m.Shopino):
         method = str(method).upper()
         parsed = urlsplit(str(url))
         base_path = f'/api/v1/shop-panel/shops/{m.SHOP}/order-shippings/'
-        if parsed.scheme != 'https' or parsed.hostname != 'api.shopino.app':
+        if (parsed.scheme != 'https' or parsed.netloc not in ('api.shopino.app', 'api-go.shopino.app')):
             raise ValueError('Shopino URL is not allowlisted.')
         if parsed.path == base_path:
             if method != 'GET':

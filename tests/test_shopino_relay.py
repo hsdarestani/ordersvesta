@@ -18,7 +18,7 @@ class ShopinoRelayWiringTests(unittest.TestCase):
     def test_encrypted_request_and_fixed_shopino_host(self):
         ast.parse(RELAY)
         self.assertIn('SealedBox(_get_public_key()).encrypt(raw)', RELAY)
-        self.assertIn("parsed.hostname != 'api.shopino.app'", RELAY)
+        self.assertIn("parsed.netloc not in ('api.shopino.app', 'api-go.shopino.app')", RELAY)
         self.assertIn('Shopino request path is not allowlisted.', RELAY)
         self.assertIn("if op != 'shopino_call':", RELAY)
         self.assertIn("m.Shopino = RelayShopino", RELAY)
@@ -40,7 +40,7 @@ class ShopinoRelayWiringTests(unittest.TestCase):
         # global monkey patches or opening a production session.
         main = ast.parse((ROOT / 'app' / 'main.py').read_text(encoding='utf-8'))
         base_class = next(n for n in main.body if isinstance(n, ast.ClassDef) and n.name == 'Shopino')
-        base = 'https://api.shopino.app/api/v1/shop-panel'
+        base = 'https://api-go.shopino.app/api/v1/shop-panel'
         scope = {'BASE': base, 'SHOP': '7944'}
         exec(compile(ast.Module(body=[base_class], type_ignores=[]), '<Shopino>', 'exec'), scope)
         relay_ast = ast.parse(RELAY)
@@ -72,6 +72,19 @@ class ShopinoRelayWiringTests(unittest.TestCase):
         call.reset_mock()
         self.assertTrue(client.patch(123, '0001'))
         self.assertEqual(call.call_args.args[0]['type'], 'post')
+        for host in ('api.shopino.app', 'api-go.shopino.app'):
+            call.reset_mock()
+            client.c.get(f'https://{host}/api/v1/shop-panel/shops/7944/order-shippings/123/')
+            call.assert_called_once_with({'action': 'orders_detail', 'session': 'test-session', 'id': 123})
+        for host in ('api-go.shopino.app.example.org', 'api-go.shopino.app:444', 'user@api-go.shopino.app'):
+            call.reset_mock()
+            with self.assertRaisesRegex(ValueError, 'not allowlisted'):
+                client.c.get(f'https://{host}/api/v1/shop-panel/shops/7944/order-shippings/123/')
+            call.assert_not_called()
+        call.reset_mock()
+        with self.assertRaisesRegex(ValueError, 'not allowlisted'):
+            client.c.get('http://api-go.shopino.app/api/v1/shop-panel/shops/7944/order-shippings/123/')
+        call.assert_not_called()
         call.reset_mock()
         call.return_value = {'status_code': 401, 'body': {}}
         with self.assertRaises(auth_error):
