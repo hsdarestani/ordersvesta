@@ -88,7 +88,8 @@ async def confirm(chat, uid, d):
     change = 'قیمت بدون تغییر'
     if d.get('price_mode'):
         label = 'قیمت اصلی' if d['price_mode'] == 'regular' else 'قیمت تخفیف'
-        change = label + ' جدید: ' + fmt_price(d['new_price'], p)
+        change = ('حذف تخفیف؛ قیمت اصلی بدون تغییر' if d['price_mode'] == 'sale' and d['new_price'] == ''
+                  else label + ' جدید: ' + fmt_price(d['new_price'], p))
     rows = [[('✅ تأیید نهایی', f"stock:apply:{d['token']}")]]
     if p.get('price_enabled') and p.get('price_version'):
         rows.append([('✏️ تغییر قیمت', f"stock:editprice:{d['token']}")])
@@ -104,6 +105,8 @@ async def price_choices(chat, uid, d):
     session(uid, 'price_choice', d)
     rows = [[('✏️ تغییر قیمت اصلی', f"stock:regular:{d['token']}"),
              ('✏️ تغییر قیمت تخفیف', f"stock:sale:{d['token']}")]]
+    if p.get('sale_price') not in ('', None):
+        rows.append([('❌ حذف تخفیف', f"stock:clearsale:{d['token']}")])
     if d.get('stock_mode') != 'none':
         rows.append([('بدون تغییر قیمت', f"stock:keepprice:{d['token']}")])
     await chat.send_message('قیمت را هم تغییر می‌دهید؟\n' + describe(p),
@@ -224,6 +227,8 @@ async def show_group(chat, uid, d, parent):
         reply_markup=keyboard([
         [('🏷️ قیمت اصلی همه مدل‌ها', f"stock:greg:{d['token']}")],
         [('🏷️ قیمت تخفیفی همه مدل‌ها', f"stock:gsale:{d['token']}")],
+        *([[('❌ حذف تخفیف همه مدل‌ها', f"stock:gclear:{d['token']}")]]
+          if any(p.get('sale_price') not in ('', None) for p in g['items']) else []),
         [('📦 مدیریت موجودی / انتخاب مدل', f"stock:models:{d['token']}:{parent}")],
         [('🔎 جست‌وجوی کالای دیگر', f"stock:reset:{d['token']}")]]))
 
@@ -386,6 +391,16 @@ async def callback(update, ctx):
                 d['group_mode']='regular' if action=='greg' else 'sale'
                 session(uid,'group_price',d)
                 await chat.send_message('قیمت یکسان جدید همه مدل‌ها را به '+currency(d['group'])+' وارد کنید.')
+            elif action == 'gclear' and state['step'] == 'group_choice':
+                g = d['group']
+                if not any(p.get('sale_price') not in ('', None) for p in g['items']):
+                    return True
+                d.update(group_mode='sale', group_value='', request_key=secrets.token_hex(16), token=secrets.token_hex(6))
+                session(uid, 'group_confirm', d)
+                await chat.send_message(f"حذف تخفیف همه {g['count']} مدل\n{g['name']}\nقیمت اصلی هر مدل و موجودی بدون تغییر می‌ماند.",
+                    reply_markup=keyboard([[('✅ تأیید حذف تخفیف همه مدل‌ها', f"stock:gapply:{d['token']}")],
+                    [('↩️ انتخاب مدل برای موجودی', f"stock:models:{d['token']}:{g['id']}")],
+                    [('لغو و جست‌وجوی جدید', f"stock:reset:{d['token']}")]]))
             elif action=='gapply' and state['step']=='group_confirm':
                 g=d['group']
                 session(uid,'checking',d)
@@ -397,7 +412,8 @@ async def callback(update, ctx):
                     except Exception: result={}
                 count=len(result.get('applied_ids',[]))
                 if result.get('status')=='applied' and count==g['count']:
-                    await chat.send_message(f"✅ قیمت هر {count} مدل ثبت شد.\n{g['name']}\nموجودی بدون تغییر.")
+                    message = (f"✅ تخفیف هر {count} مدل حذف شد. قیمت‌های اصلی بدون تغییر." if d['group_mode'] == 'sale' and d['group_value'] == '' else f"✅ قیمت هر {count} مدل ثبت شد.")
+                    await chat.send_message(message + f"\n{g['name']}\nموجودی بدون تغییر.")
                     await show_group(chat,uid,d,g['id'])
                 else:
                     await chat.send_message(f"⚠️ ثبت گروهی نیاز به بررسی دارد. {count} مدل تأیید شده از {g['count']}. موجودی تغییر نکرده است.\nشناسه پیگیری: {d['request_key']}")
@@ -450,6 +466,11 @@ async def callback(update, ctx):
                 d.pop('price_mode', None)
                 d.pop('new_price', None)
                 await confirm(chat, uid, d)
+            elif action == 'clearsale' and state['step'] == 'price_choice':
+                if d['selected'].get('sale_price') in ('', None):
+                    return True
+                d.update(price_mode='sale', new_price='', token=secrets.token_hex(6))
+                await confirm(chat, uid, d)
             elif action in {'regular', 'sale'} and state['step'] == 'price_choice':
                 p = d['selected']
                 if action == 'sale' and not p.get('regular_price'):
@@ -482,7 +503,8 @@ async def callback(update, ctx):
                     price_line = ''
                     if price_result:
                         label = 'قیمت اصلی' if price_result['mode'] == 'regular' else 'قیمت تخفیف'
-                        price_line = f"{label} ثبت‌شده: {fmt_price(price_result['value'], p)}\n"
+                        price_line = ('تخفیف حذف شد؛ قیمت اصلی بدون تغییر.\n' if price_result['mode'] == 'sale' and price_result['value'] == ''
+                                      else f"{label} ثبت‌شده: {fmt_price(price_result['value'], p)}\n")
                     await chat.send_message(
                         f"✅ تغییرات ثبت شد.\n{p['name']}\n"
                         + ('موجودی بدون تغییر\n' if d.get('stock_mode') == 'none' else f"موجودی ثبت‌شده: {result['quantity']}\n") + price_line +

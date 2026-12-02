@@ -55,7 +55,7 @@ function vsr_price_plan($p,$d) {
     $mode=$d['price_mode']??'';
     $value=$d['new_price']??null;
     if (!in_array($mode,['regular','sale'],true) || !is_string($value) ||
-        !preg_match('/^[1-9][0-9]{0,11}$/D',$value))
+        (!($mode==='sale' && $value==='') && !preg_match('/^[1-9][0-9]{0,11}$/D',$value)))
         throw new InvalidArgumentException('Invalid price.');
     if (!hash_equals(vsr_price_version($p),(string)($d['price_version']??'')))
         throw new RuntimeException('Price or discount changed; search again.');
@@ -63,7 +63,7 @@ function vsr_price_plan($p,$d) {
     $sale=(string)$p->get_sale_price('edit');
     if ($mode==='regular' && $sale!=='' && (float)$value<=(float)$sale)
         throw new RuntimeException('Regular price must be higher than existing sale price.');
-    if ($mode==='sale' && ($regular==='' || (float)$value>=(float)$regular))
+    if ($mode==='sale' && $value!=='' && ($regular==='' || (float)$value>=(float)$regular))
         throw new RuntimeException('Sale price must be lower than regular price.');
     return ['mode'=>$mode,'value'=>$value,'before_regular'=>$regular,'before_sale'=>$sale,
         'version'=>vsr_price_version($p),'currency'=>get_woocommerce_currency()];
@@ -235,7 +235,7 @@ function vsr_receive($d,$manage=false) {
                     $fresh->set_sale_price($plan['value']);
                     // A newly created discount starts now; do not inherit obsolete dates.
                     // Existing sale schedules are preserved when changing an existing discount.
-                    if ($plan['before_sale']==='') {
+                    if ($plan['before_sale']==='' || $plan['value']==='') {
                         $fresh->set_date_on_sale_from(null);
                         $fresh->set_date_on_sale_to(null);
                     }
@@ -243,7 +243,7 @@ function vsr_receive($d,$manage=false) {
                 $fresh->save();
                 $check=vsr_product($id);
                 $actual=$plan['mode']==='regular' ? $check->get_regular_price('edit') : $check->get_sale_price('edit');
-                if ((float)$actual!==(float)$plan['value']) throw new RuntimeException('Price readback mismatch.');
+                if (($plan['value']==='' ? ((string)$actual!=='' || $check->get_date_on_sale_from('edit') || $check->get_date_on_sale_to('edit') || (string)$check->get_price('edit')!==$plan['before_regular']) : ((float)$actual!==(float)$plan['value']))) throw new RuntimeException('Price readback mismatch.');
                 if ($plan['mode']==='regular' && (string)$check->get_sale_price('edit')!==$plan['before_sale'])
                     throw new RuntimeException('Sale price changed unexpectedly.');
                 if ($plan['mode']==='sale' && (string)$check->get_regular_price('edit')!==$plan['before_regular'])
@@ -334,12 +334,12 @@ function vsr_group_price($d) {
                 if ($plan['mode']==='regular') $v->set_regular_price($plan['value']);
                 else {
                     $v->set_sale_price($plan['value']);
-                    if ($plan['before_sale']==='') {$v->set_date_on_sale_from(null);$v->set_date_on_sale_to(null);}
+                    if ($plan['before_sale']==='' || $plan['value']==='') {$v->set_date_on_sale_from(null);$v->set_date_on_sale_to(null);}
                 }
                 $v->save();
                 $check=vsr_product($vid);
                 $actual=$plan['mode']==='regular'?$check->get_regular_price('edit'):$check->get_sale_price('edit');
-                if ((float)$actual!==(float)$plan['value'] ||
+                if (($plan['value']==='' ? ((string)$actual!=='' || $check->get_date_on_sale_from('edit') || $check->get_date_on_sale_to('edit') || (string)$check->get_price('edit')!==$plan['before_regular']) : ((float)$actual!==(float)$plan['value'])) ||
                     ($plan['mode']==='regular' && (string)$check->get_sale_price('edit')!==$plan['before_sale']) ||
                     ($plan['mode']==='sale' && (string)$check->get_regular_price('edit')!==$plan['before_regular']))
                     throw new RuntimeException('Variant readback failed.');

@@ -145,5 +145,48 @@ class VariableMenuTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('🔢 تعیین موجودی دقیق',labels)
         self.assertEqual(d['selected']['id'],105)
 
+class RemoveDiscountTests(unittest.IsolatedAsyncioTestCase):
+    async def test_group_clear_requires_confirmation_and_sends_empty_sale_only(self):
+        from app import stock_receipt as sr
+        from types import SimpleNamespace
+        from unittest.mock import AsyncMock, patch
+        g = VariableMenuTests().fixture()
+        g['items'][0]['sale_price'] = '199000'
+        d = dict(chat=9, token='tok', group=g)
+        state = dict(flow=sr.FLOW, step='group_choice', data=d)
+        chat = SimpleNamespace(id=9, type='private', send_message=AsyncMock())
+        q = SimpleNamespace(data='stock:gclear:tok', from_user=SimpleNamespace(id=1), answer=AsyncMock())
+        with patch.object(sr.m, 'allowed', return_value=True), patch.object(sr, 'live_state', return_value=state), patch.object(sr, 'session') as save, patch.object(sr, 'call', AsyncMock()) as api:
+            await sr.callback(SimpleNamespace(callback_query=q, effective_chat=chat), None)
+            self.assertEqual(save.call_args.args[1], 'group_confirm')
+            self.assertEqual(d['group_value'], '')
+            self.assertEqual(d['group_mode'], 'sale')
+            api.assert_not_awaited()
+        state['step'] = 'group_confirm'
+        q.data = 'stock:gapply:' + d['token']
+        with patch.object(sr.m, 'allowed', return_value=True), patch.object(sr, 'live_state', return_value=state), patch.object(sr, 'session'), patch.object(sr, 'show_group', AsyncMock()), patch.object(sr, 'call', AsyncMock(return_value={'status':'applied','applied_ids':list(range(6))})) as api:
+            await sr.callback(SimpleNamespace(callback_query=q, effective_chat=chat), None)
+            op, payload = api.call_args.args
+            self.assertEqual(op, 'stock_group_price')
+            self.assertEqual(payload['new_price'], '')
+            self.assertEqual(payload['price_mode'], 'sale')
+            self.assertNotIn('stock_mode', payload)
+
+    async def test_single_clear_requires_confirmation(self):
+        from app import stock_receipt as sr
+        from types import SimpleNamespace
+        from unittest.mock import AsyncMock, patch
+        p = dict(id=1, name='Test', quantity=5, regular_price='596700', sale_price='199000', currency='IRT')
+        d = dict(chat=9, token='tok', selected=p, stock_mode='none', amount=0)
+        state = dict(flow=sr.FLOW, step='price_choice', data=d)
+        chat = SimpleNamespace(id=9, type='private', send_message=AsyncMock())
+        q = SimpleNamespace(data='stock:clearsale:tok', from_user=SimpleNamespace(id=1), answer=AsyncMock())
+        with patch.object(sr.m, 'allowed', return_value=True), patch.object(sr, 'live_state', return_value=state), patch.object(sr, 'session') as save, patch.object(sr, 'call', AsyncMock()) as api:
+            await sr.callback(SimpleNamespace(callback_query=q, effective_chat=chat), None)
+            self.assertEqual(save.call_args.args[1], 'confirm')
+            self.assertEqual(d['price_mode'], 'sale')
+            self.assertEqual(d['new_price'], '')
+            api.assert_not_awaited()
+
 if __name__ == '__main__':
     unittest.main()
